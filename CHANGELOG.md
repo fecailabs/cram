@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.0
+
+- Added `gen --keyboard`: keyboard-walk candidates from row, column, and
+  diagonal runs, with reversed, upper-case, and shifted variants.
+- Added `gen --combine <file>`: combine each base word with each word of a
+  second list, with optional separators (`--sep`).
+- Added the `crawl` mode: fetch a site and build a wordlist from its text,
+  following same-host links to `--depth`, skipping script and style content,
+  with `--min`, `--max-pages`, `--digits`, and `--lower`.
+
 ## 0.5.0
 
 - Added `--rulefile`: transform base words with a hashcat-style rule engine

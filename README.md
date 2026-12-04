@@ -42,7 +42,13 @@ submits the token with the credentials.
   plus literals), with length bounds;
 - a hashcat-style rule engine (`--rulefile`) that transforms base words by case,
   toggle, reverse, duplicate, rotate, append, prepend, insert, overwrite,
-  substitute, purge, and length or content rejection.
+  substitute, purge, and length or content rejection;
+- keyboard walks (`--keyboard`) from row, column, and diagonal runs;
+- a combinator (`--combine`) that joins each base word with each word of a
+  second list, with optional separators.
+
+The `crawl` mode builds a wordlist from a live site, following same-host links
+to a given depth and skipping script and style content.
 
 Generation streams with constant memory, so a mask can emit tens of millions of
 candidates to a file or a pipe; `--limit 0` removes the cap (the default is five

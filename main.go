@@ -13,12 +13,13 @@ import (
 	"github.com/fecailabs/cram/internal/attack"
 	"github.com/fecailabs/cram/internal/banner"
 	"github.com/fecailabs/cram/internal/cli"
+	"github.com/fecailabs/cram/internal/crawl"
 	"github.com/fecailabs/cram/internal/httpx"
 	"github.com/fecailabs/cram/internal/output"
 	"github.com/fecailabs/cram/internal/wordlist"
 )
 
-const version = "0.5.0"
+const version = "0.6.0"
 
 func main() {
 	config := cli.Parse(os.Args[1:])
@@ -41,6 +42,8 @@ func main() {
 	switch config.Mode {
 	case "gen":
 		runGen(config)
+	case "crawl":
+		runCrawl(config)
 	case "http-post", "http-get", "http-basic", "http-digest":
 		runAttack(config)
 	case "":
@@ -184,7 +187,7 @@ func runGen(config *cli.Config) {
 	if config.Base != "" {
 		base = append(base, cli.ReadLines(config.Base)...)
 	}
-	if config.Mask == "" && len(base) == 0 {
+	if config.Mask == "" && !config.Keyboard && len(base) == 0 {
 		base = append(base, cli.ReadStdin()...)
 	}
 
@@ -199,6 +202,24 @@ func runGen(config *cli.Config) {
 
 	if config.Mask != "" {
 		wordlist.Mask(config.Mask, config.Min, config.Max2, config.Limit, emit)
+		return
+	}
+
+	if config.Keyboard {
+		wordlist.Keyboard(config.Min, config.Max2, emit)
+		return
+	}
+
+	if config.Combine != "" {
+		if len(base) == 0 {
+			fail("supply left-side words (-w or --base) to combine with --combine")
+		}
+		right := cli.ReadLines(config.Combine)
+		var seps []string
+		if config.Sep != "" {
+			seps = strings.Split(config.Sep, ",")
+		}
+		wordlist.Combine(base, right, seps, emit)
 		return
 	}
 
@@ -232,6 +253,38 @@ func runGen(config *cli.Config) {
 		}
 	}
 	wordlist.Generate(base, rules, config.Min, config.Max2, emit)
+}
+
+func runCrawl(config *cli.Config) {
+	if config.URL == "" {
+		fail("crawl needs a target URL")
+	}
+	client := httpx.New(httpx.Options{
+		Timeout:  time.Duration(config.Timeout) * time.Second,
+		Insecure: config.Insecure,
+		Proxy:    config.Proxy,
+		Agent:    config.Agent,
+		Follow:   true,
+	})
+	words := crawl.Crawl(client, config.URL, crawl.Options{
+		Depth:         config.Depth,
+		MaxPages:      config.MaxPages,
+		MinLen:        config.Min,
+		IncludeDigits: config.Digits,
+		Lowercase:     config.Lower,
+	})
+
+	writer, closer := sink(config.Output)
+	defer closer()
+	buffered := bufio.NewWriterSize(writer, 1<<20)
+	defer buffered.Flush()
+	for _, word := range words {
+		buffered.WriteString(word)
+		buffered.WriteByte('\n')
+	}
+	if !config.Quiet {
+		fmt.Fprintf(os.Stderr, "\n%d unique words collected\n", len(words))
+	}
 }
 
 func collect(single, list string) []string {
@@ -298,5 +351,9 @@ func usage() string {
 		"  cram http-basic <url> -u admin -P pass.txt -m status:200\n" +
 		"  cram http-post <url> -C combos.txt --data \"u=^USER^&p=^PASS^\" -f body:invalid\n" +
 		"  cram gen -w admin --rules case,leet,years,digits\n" +
-		"  cram gen --mask \"?l?l?l?d?d\""
+		"  cram gen --mask \"?l?l?l?d?d\"\n" +
+		"  cram gen --base words.txt --rulefile rules.rule\n" +
+		"  cram gen --keyboard --min 6 --maxlen 10\n" +
+		"  cram gen --base first.txt --combine second.txt --sep -,_,.\n" +
+		"  cram crawl https://host --depth 1 --min 4 -o words.txt"
 }

@@ -52,6 +52,13 @@ type Config struct {
 	Mask        string
 	Rules       string
 	RuleFile    string
+	Keyboard    bool
+	Combine     string
+	Sep         string
+	Depth       int
+	MaxPages    int
+	Digits      bool
+	Lower       bool
 	Min         int
 	Max2        int
 	Years       string
@@ -75,7 +82,7 @@ func Parse(args []string) *Config {
 		"proxy": true, "a": true, "o": true, "base": true, "w": true, "mask": true,
 		"rules": true, "min": true, "maxlen": true, "years": true, "limit": true,
 		"retry": true, "X": true, "content-type": true, "r": true, "resume": true,
-		"rulefile": true,
+		"rulefile": true, "combine": true, "sep": true, "depth": true, "max-pages": true,
 	}
 	var positional []string
 	index := 0
@@ -201,6 +208,20 @@ func apply(config *Config, name, value string) {
 		config.Rules = value
 	case "rulefile":
 		config.RuleFile = value
+	case "keyboard":
+		config.Keyboard = true
+	case "combine":
+		config.Combine = value
+	case "sep":
+		config.Sep = value
+	case "depth":
+		config.Depth = atoi(value, 0)
+	case "max-pages":
+		config.MaxPages = atoi(value, 0)
+	case "digits":
+		config.Digits = true
+	case "lower":
+		config.Lower = true
 	case "min":
 		config.Min = atoi(value, 0)
 	case "maxlen":
