@@ -23,6 +23,11 @@ type Config struct {
 	CSRFKey     string
 	Headers     []string
 	Strategy    string
+	Auto        bool
+	Retry       int
+	Verbose     bool
+	Method      string
+	ContentType string
 	Concurrency int
 	DelayMs     int
 	JitterMs    int
@@ -65,6 +70,7 @@ func Parse(args []string) *Config {
 		"strategy": true, "c": true, "d": true, "jitter": true, "max": true, "t": true,
 		"proxy": true, "a": true, "o": true, "base": true, "w": true, "mask": true,
 		"rules": true, "min": true, "maxlen": true, "years": true, "limit": true,
+		"retry": true, "X": true, "content-type": true,
 	}
 	var positional []string
 	index := 0
@@ -132,6 +138,16 @@ func apply(config *Config, name, value string) {
 		config.Headers = append(config.Headers, value)
 	case "strategy":
 		config.Strategy = value
+	case "auto":
+		config.Auto = true
+	case "retry":
+		config.Retry = atoi(value, 0)
+	case "v", "verbose":
+		config.Verbose = true
+	case "X":
+		config.Method = value
+	case "content-type":
+		config.ContentType = value
 	case "c":
 		config.Concurrency = atoi(value, config.Concurrency)
 	case "d":

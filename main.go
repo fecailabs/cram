@@ -17,7 +17,7 @@ import (
 	"github.com/fecailabs/cram/internal/wordlist"
 )
 
-const version = "0.1.0"
+const version = "0.2.0"
 
 func main() {
 	config := cli.Parse(os.Args[1:])
@@ -35,7 +35,7 @@ func main() {
 	switch config.Mode {
 	case "gen":
 		runGen(config)
-	case "http-post", "http-get", "http-basic":
+	case "http-post", "http-get", "http-basic", "http-digest":
 		runAttack(config)
 	case "":
 		fmt.Fprintln(os.Stderr, usage())
@@ -72,14 +72,25 @@ func runAttack(config *cli.Config) {
 		fail("supply users (-u/-U) and passwords (-p/-P), or a combo list (-C)")
 	}
 
-	matcher, ok := attack.NewMatcher(config.Success, config.Fail)
-	if !ok {
-		fail("supply at least one valid match rule, e.g. -m status:302 or -f body:invalid")
+	var decider attack.Decider
+	if matcher, ok := attack.NewMatcher(config.Success, config.Fail); ok {
+		decider = matcher
+	}
+	if !config.Auto && decider == nil {
+		fail("supply a match rule (-m status:302 / -f body:invalid) or use --auto")
 	}
 
 	method := http.MethodPost
-	if config.Mode == "http-get" {
+	if config.Mode == "http-get" || config.Mode == "http-digest" {
 		method = http.MethodGet
+	}
+	if config.Method != "" {
+		method = strings.ToUpper(config.Method)
+	}
+
+	headers := parseHeaders(config.Headers)
+	if config.ContentType != "" {
+		headers["Content-Type"] = config.ContentType
 	}
 
 	var csrf *attack.CSRF
@@ -99,8 +110,10 @@ func runAttack(config *cli.Config) {
 		Method:   method,
 		Template: config.Data,
 		Basic:    config.Mode == "http-basic",
-		Headers:  parseHeaders(config.Headers),
-		Matcher:  matcher,
+		Digest:   config.Mode == "http-digest",
+		Headers:  headers,
+		Decider:  decider,
+		Auto:     config.Auto,
 		CSRF:     csrf,
 		Options: httpx.Options{
 			Timeout:  time.Duration(config.Timeout) * time.Second,
@@ -115,6 +128,8 @@ func runAttack(config *cli.Config) {
 		StopUser:    !config.NoStopUser,
 		StopAll:     config.StopAll,
 		Max:         config.Max,
+		Retry:       config.Retry,
+		Verbose:     config.Verbose,
 	}
 
 	jobs := attack.BuildJobs(strategy, users, passwords, combos)

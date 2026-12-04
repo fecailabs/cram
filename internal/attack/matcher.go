@@ -22,6 +22,41 @@ type Matcher struct {
 	fail    []Condition
 }
 
+type Decider interface {
+	Succeeded(*httpx.Response) bool
+}
+
+type AutoMatcher struct {
+	status   int
+	length   int
+	redirect bool
+}
+
+func Calibrate(response *httpx.Response) AutoMatcher {
+	return AutoMatcher{status: response.Status, length: response.Length, redirect: response.Location != ""}
+}
+
+func (a AutoMatcher) Succeeded(response *httpx.Response) bool {
+	if response.Status >= 500 {
+		return false
+	}
+	if response.Status != a.status {
+		return true
+	}
+	if (response.Location != "") != a.redirect {
+		return true
+	}
+	delta := response.Length - a.length
+	if delta < 0 {
+		delta = -delta
+	}
+	threshold := a.length / 20
+	if threshold < 32 {
+		threshold = 32
+	}
+	return delta > threshold
+}
+
 func ParseCondition(spec string) (Condition, bool) {
 	condition := Condition{}
 	if strings.HasPrefix(spec, "!") {

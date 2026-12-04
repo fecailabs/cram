@@ -1,10 +1,15 @@
 package attack
 
 import (
+	"crypto/rand"
 	"encoding/base64"
-	"math/rand"
+	"encoding/hex"
+	"fmt"
+	"math/big"
+	mrand "math/rand"
 	"net/http"
 	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"sync"
@@ -35,8 +40,10 @@ type Config struct {
 	Method      string
 	Template    string
 	Basic       bool
+	Digest      bool
 	Headers     map[string]string
-	Matcher     Matcher
+	Decider     Decider
+	Auto        bool
 	CSRF        *CSRF
 	Options     httpx.Options
 	Concurrency int
@@ -45,6 +52,8 @@ type Config struct {
 	StopUser    bool
 	StopAll     bool
 	Max         int
+	Retry       int
+	Verbose     bool
 }
 
 func substitute(template, user, pass, token string) string {
@@ -56,8 +65,8 @@ func substitute(template, user, pass, token string) string {
 	return replacer.Replace(template)
 }
 
-func (cfg *Config) attempt(shared *httpx.Client) func(Job) bool {
-	return func(job Job) bool {
+func (cfg *Config) probe(shared *httpx.Client) func(Job) (*httpx.Response, error) {
+	return func(job Job) (*httpx.Response, error) {
 		headers := map[string]string{}
 		for key, value := range cfg.Headers {
 			headers[key] = value
@@ -66,11 +75,21 @@ func (cfg *Config) attempt(shared *httpx.Client) func(Job) bool {
 		if cfg.Basic {
 			token := base64.StdEncoding.EncodeToString([]byte(job.User + ":" + job.Pass))
 			headers["Authorization"] = "Basic " + token
-			response, err := shared.Send(http.MethodGet, cfg.URL, "", headers)
+			return cfg.retry(func() (*httpx.Response, error) {
+				return shared.Send(http.MethodGet, cfg.URL, "", headers)
+			})
+		}
+
+		if cfg.Digest {
+			challenge, err := shared.Send(http.MethodGet, cfg.URL, "", headers)
 			if err != nil {
-				return false
+				return nil, err
 			}
-			return cfg.Matcher.Succeeded(response)
+			header := digestHeader(challenge.Headers.Get("WWW-Authenticate"), job.User, job.Pass, cfg.Method, requestURI(cfg.URL))
+			headers["Authorization"] = header
+			return cfg.retry(func() (*httpx.Response, error) {
+				return shared.Send(cfg.Method, cfg.URL, "", headers)
+			})
 		}
 
 		client := shared
@@ -81,7 +100,7 @@ func (cfg *Config) attempt(shared *httpx.Client) func(Job) bool {
 			client = httpx.New(options)
 			page, err := client.Send(http.MethodGet, cfg.CSRF.URL, "", headers)
 			if err != nil {
-				return false
+				return nil, err
 			}
 			token = extract(cfg.CSRF.Pattern, page.Body)
 		}
@@ -105,12 +124,26 @@ func (cfg *Config) attempt(shared *httpx.Client) func(Job) bool {
 			payload = ""
 		}
 
-		response, err := client.Send(cfg.Method, target, payload, headers)
-		if err != nil {
-			return false
-		}
-		return cfg.Matcher.Succeeded(response)
+		local := client
+		return cfg.retry(func() (*httpx.Response, error) {
+			return local.Send(cfg.Method, target, payload, headers)
+		})
 	}
+}
+
+func (cfg *Config) retry(call func() (*httpx.Response, error)) (*httpx.Response, error) {
+	var response *httpx.Response
+	var err error
+	for attempt := 0; attempt <= cfg.Retry; attempt++ {
+		response, err = call()
+		if err == nil && response.Status != 429 && response.Status != 503 {
+			return response, nil
+		}
+		if attempt < cfg.Retry {
+			time.Sleep(time.Duration(attempt+1) * 400 * time.Millisecond)
+		}
+	}
+	return response, err
 }
 
 func extract(pattern *regexp.Regexp, body string) string {
@@ -129,7 +162,17 @@ func extract(pattern *regexp.Regexp, body string) string {
 
 func Run(cfg *Config, jobs []Job) []Found {
 	shared := httpx.New(cfg.Options)
-	run := cfg.attempt(shared)
+	probe := cfg.probe(shared)
+
+	decider := cfg.Decider
+	if cfg.Auto {
+		if baseline, err := probe(Job{User: bogus(), Pass: bogus()}); err == nil && baseline != nil {
+			decider = Calibrate(baseline)
+		}
+	}
+	if decider == nil {
+		return nil
+	}
 
 	var solved sync.Map
 	var stopped atomic.Bool
@@ -163,12 +206,20 @@ func Run(cfg *Config, jobs []Job) []Found {
 				if cfg.Delay > 0 || cfg.Jitter > 0 {
 					wait := cfg.Delay
 					if cfg.Jitter > 0 {
-						wait += time.Duration(rand.Int63n(int64(cfg.Jitter)))
+						wait += time.Duration(mrand.Int63n(int64(cfg.Jitter)))
 					}
 					time.Sleep(wait)
 				}
 				attempts.Add(1)
-				if run(job) {
+				response, err := probe(job)
+				if err != nil || response == nil {
+					continue
+				}
+				hit := decider.Succeeded(response)
+				if cfg.Verbose {
+					verbose(&mutex, job, response, hit)
+				}
+				if hit {
 					mutex.Lock()
 					found = append(found, Found{User: job.User, Pass: job.Pass})
 					mutex.Unlock()
@@ -187,6 +238,30 @@ func Run(cfg *Config, jobs []Job) []Found {
 	close(channel)
 	group.Wait()
 	return found
+}
+
+func verbose(mutex *sync.Mutex, job Job, response *httpx.Response, hit bool) {
+	mutex.Lock()
+	defer mutex.Unlock()
+	mark := "-"
+	if hit {
+		mark = "+"
+	}
+	fmt.Fprintf(os.Stderr, "[%s] %s:%s  status=%d len=%d\n", mark, job.User, job.Pass, response.Status, response.Length)
+}
+
+func bogus() string {
+	const alphabet = "abcdefghijklmnopqrstuvwxyz0123456789"
+	out := make([]byte, 16)
+	for index := range out {
+		pick, err := rand.Int(rand.Reader, big.NewInt(int64(len(alphabet))))
+		if err != nil {
+			out[index] = alphabet[index%len(alphabet)]
+			continue
+		}
+		out[index] = alphabet[pick.Int64()]
+	}
+	return "zz" + string(out)
 }
 
 func BuildJobs(strategy string, users, passwords []string, combos []Job) []Job {
@@ -210,4 +285,24 @@ func BuildJobs(strategy string, users, passwords []string, combos []Job) []Job {
 		}
 		return jobs
 	}
+}
+
+func requestURI(target string) string {
+	parsed, err := url.Parse(target)
+	if err != nil {
+		return target
+	}
+	uri := parsed.RequestURI()
+	if uri == "" {
+		return "/"
+	}
+	return uri
+}
+
+func randomHex() string {
+	buffer := make([]byte, 8)
+	if _, err := rand.Read(buffer); err != nil {
+		return "63726164"
+	}
+	return hex.EncodeToString(buffer)
 }

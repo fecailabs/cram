@@ -11,9 +11,13 @@ standard library.
   `^PASS^` markers.
 - `http-get` — credentials carried in the query string.
 - `http-basic` — HTTP Basic authentication.
+- `http-digest` — HTTP Digest authentication (challenge-response, qop=auth).
 
 Success or failure is decided by match rules against the response: status code,
 body content, response length, elapsed time, headers, or redirect location.
+With `--auto`, cram instead sends one bogus login to learn the failure
+response, then flags any attempt whose status, length, or redirect deviates
+from it, so no match rule has to be written by hand.
 
 ### Strategies
 
@@ -72,6 +76,10 @@ cram gen --mask "?l?l?l?d?d" --min 5
 | `-C` | `user:pass` combo list (sets the stuff strategy) |
 | `--data` | request template with `^USER^`, `^PASS^`, `^CSRF^` |
 | `-m` / `-f` | success / failure match rule (repeatable) |
+| `--auto` | learn a failure baseline and flag deviations instead of rules |
+| `-X` / `--content-type` | override HTTP method / set body content type |
+| `--retry` | retries with backoff on 429 and 503 |
+| `-v` | print each attempt with status and length |
 | `--csrf-url` / `--csrf-regex` / `--csrf-field` | token source, pattern, field name |
 | `-H` | extra header `Name: value` (repeatable) |
 | `--strategy` | brute, spray, or stuff |
