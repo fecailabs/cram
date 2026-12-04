@@ -17,7 +17,7 @@ import (
 	"github.com/fecailabs/cram/internal/wordlist"
 )
 
-const version = "0.2.0"
+const version = "0.3.0"
 
 func main() {
 	config := cli.Parse(os.Args[1:])
@@ -30,6 +30,11 @@ func main() {
 	color := !config.NoColor && isTerminal(os.Stderr)
 	if !config.Quiet {
 		fmt.Fprint(os.Stderr, banner.Render(version, color))
+	}
+
+	if config.RawFile != "" && config.Mode != "gen" {
+		runAttack(config)
+		return
 	}
 
 	switch config.Mode {
@@ -47,10 +52,6 @@ func main() {
 }
 
 func runAttack(config *cli.Config) {
-	if config.URL == "" {
-		fail("a target URL is required")
-	}
-
 	users := collect(config.User, config.Users)
 	passwords := collect(config.Pass, config.Passes)
 	var combos []attack.Job
@@ -80,15 +81,42 @@ func runAttack(config *cli.Config) {
 		fail("supply a match rule (-m status:302 / -f body:invalid) or use --auto")
 	}
 
+	target := config.URL
 	method := http.MethodPost
-	if config.Mode == "http-get" || config.Mode == "http-digest" {
-		method = http.MethodGet
-	}
-	if config.Method != "" {
-		method = strings.ToUpper(config.Method)
+	template := config.Data
+	headers := parseHeaders(config.Headers)
+	basic := config.Mode == "http-basic"
+	digest := config.Mode == "http-digest"
+	raw := false
+
+	if config.RawFile != "" {
+		parsed, ok := cli.ParseRaw(config.RawFile, config.SSL)
+		if !ok {
+			fail("could not parse raw request file: " + config.RawFile)
+		}
+		target = parsed.URL
+		method = parsed.Method
+		template = parsed.Body
+		for key, value := range parsed.Headers {
+			if _, set := headers[key]; !set {
+				headers[key] = value
+			}
+		}
+		basic = false
+		digest = false
+		raw = true
+	} else {
+		if config.Mode == "http-get" || config.Mode == "http-digest" {
+			method = http.MethodGet
+		}
+		if config.Method != "" {
+			method = strings.ToUpper(config.Method)
+		}
 	}
 
-	headers := parseHeaders(config.Headers)
+	if target == "" {
+		fail("a target URL is required (positional, or via -r)")
+	}
 	if config.ContentType != "" {
 		headers["Content-Type"] = config.ContentType
 	}
@@ -106,11 +134,12 @@ func runAttack(config *cli.Config) {
 	}
 
 	engine := &attack.Config{
-		URL:      config.URL,
+		URL:      target,
 		Method:   method,
-		Template: config.Data,
-		Basic:    config.Mode == "http-basic",
-		Digest:   config.Mode == "http-digest",
+		Template: template,
+		Basic:    basic,
+		Digest:   digest,
+		Raw:      raw,
 		Headers:  headers,
 		Decider:  decider,
 		Auto:     config.Auto,
@@ -130,6 +159,7 @@ func runAttack(config *cli.Config) {
 		Max:         config.Max,
 		Retry:       config.Retry,
 		Verbose:     config.Verbose,
+		ResumePath:  config.Resume,
 	}
 
 	jobs := attack.BuildJobs(strategy, users, passwords, combos)

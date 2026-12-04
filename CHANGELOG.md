@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.0
+
+- Added `-r` to drive a raw HTTP request read from a file, with `^USER^`,
+  `^PASS^`, and `^CSRF^` markers anywhere in the path, headers, or body; `--ssl`
+  selects HTTPS for the parsed request.
+- Added `--resume`: progress is checkpointed to a file by a contiguous
+  watermark, so an interrupted run continues where it stopped and already-found
+  credentials are restored.
+- Marker substitution now applies to the URL and header values, not only the
+  request body.
+
 ## 0.2.0
 
 - Added `--auto`: calibrate a failure baseline from a bogus login, then flag

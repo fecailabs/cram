@@ -28,6 +28,9 @@ type Config struct {
 	Verbose     bool
 	Method      string
 	ContentType string
+	RawFile     string
+	SSL         bool
+	Resume      string
 	Concurrency int
 	DelayMs     int
 	JitterMs    int
@@ -70,7 +73,7 @@ func Parse(args []string) *Config {
 		"strategy": true, "c": true, "d": true, "jitter": true, "max": true, "t": true,
 		"proxy": true, "a": true, "o": true, "base": true, "w": true, "mask": true,
 		"rules": true, "min": true, "maxlen": true, "years": true, "limit": true,
-		"retry": true, "X": true, "content-type": true,
+		"retry": true, "X": true, "content-type": true, "r": true, "resume": true,
 	}
 	var positional []string
 	index := 0
@@ -148,6 +151,12 @@ func apply(config *Config, name, value string) {
 		config.Method = value
 	case "content-type":
 		config.ContentType = value
+	case "r":
+		config.RawFile = value
+	case "ssl":
+		config.SSL = true
+	case "resume":
+		config.Resume = value
 	case "c":
 		config.Concurrency = atoi(value, config.Concurrency)
 	case "d":
@@ -204,6 +213,65 @@ func atoi(value string, fallback int) int {
 		return parsed
 	}
 	return fallback
+}
+
+type Raw struct {
+	Method  string
+	URL     string
+	Body    string
+	Headers map[string]string
+}
+
+func ParseRaw(path string, ssl bool) (*Raw, bool) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, false
+	}
+	text := strings.ReplaceAll(string(data), "\r\n", "\n")
+	headerPart := text
+	body := ""
+	if split := strings.Index(text, "\n\n"); split >= 0 {
+		headerPart = text[:split]
+		body = strings.TrimLeft(text[split+2:], "\n")
+	}
+	lines := strings.Split(headerPart, "\n")
+	if len(lines) == 0 {
+		return nil, false
+	}
+	fields := strings.Fields(lines[0])
+	if len(fields) < 2 {
+		return nil, false
+	}
+	raw := &Raw{Method: strings.ToUpper(fields[0]), Headers: map[string]string{}, Body: strings.TrimRight(body, "\n")}
+	path2 := fields[1]
+	host := ""
+	for _, line := range lines[1:] {
+		key, value, ok := strings.Cut(line, ":")
+		if !ok {
+			continue
+		}
+		key = strings.TrimSpace(key)
+		value = strings.TrimSpace(value)
+		lower := strings.ToLower(key)
+		if lower == "host" {
+			host = value
+			continue
+		}
+		if lower == "content-length" {
+			continue
+		}
+		raw.Headers[key] = value
+	}
+	scheme := "http"
+	if ssl {
+		scheme = "https"
+	}
+	if strings.HasPrefix(path2, "http://") || strings.HasPrefix(path2, "https://") {
+		raw.URL = path2
+	} else {
+		raw.URL = scheme + "://" + host + path2
+	}
+	return raw, true
 }
 
 func ReadLines(path string) []string {

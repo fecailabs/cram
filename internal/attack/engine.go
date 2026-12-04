@@ -41,6 +41,7 @@ type Config struct {
 	Template    string
 	Basic       bool
 	Digest      bool
+	Raw         bool
 	Headers     map[string]string
 	Decider     Decider
 	Auto        bool
@@ -54,6 +55,7 @@ type Config struct {
 	Max         int
 	Retry       int
 	Verbose     bool
+	ResumePath  string
 }
 
 func substitute(template, user, pass, token string) string {
@@ -65,14 +67,18 @@ func substitute(template, user, pass, token string) string {
 	return replacer.Replace(template)
 }
 
+func substituteHeaders(headers map[string]string, user, pass, token string) map[string]string {
+	out := make(map[string]string, len(headers))
+	for key, value := range headers {
+		out[key] = substitute(value, user, pass, token)
+	}
+	return out
+}
+
 func (cfg *Config) probe(shared *httpx.Client) func(Job) (*httpx.Response, error) {
 	return func(job Job) (*httpx.Response, error) {
-		headers := map[string]string{}
-		for key, value := range cfg.Headers {
-			headers[key] = value
-		}
-
 		if cfg.Basic {
+			headers := substituteHeaders(cfg.Headers, job.User, job.Pass, "")
 			token := base64.StdEncoding.EncodeToString([]byte(job.User + ":" + job.Pass))
 			headers["Authorization"] = "Basic " + token
 			return cfg.retry(func() (*httpx.Response, error) {
@@ -81,6 +87,7 @@ func (cfg *Config) probe(shared *httpx.Client) func(Job) (*httpx.Response, error
 		}
 
 		if cfg.Digest {
+			headers := substituteHeaders(cfg.Headers, job.User, job.Pass, "")
 			challenge, err := shared.Send(http.MethodGet, cfg.URL, "", headers)
 			if err != nil {
 				return nil, err
@@ -98,14 +105,17 @@ func (cfg *Config) probe(shared *httpx.Client) func(Job) (*httpx.Response, error
 			options := cfg.Options
 			options.Jar = true
 			client = httpx.New(options)
-			page, err := client.Send(http.MethodGet, cfg.CSRF.URL, "", headers)
+			page, err := client.Send(http.MethodGet, cfg.CSRF.URL, "", substituteHeaders(cfg.Headers, job.User, job.Pass, ""))
 			if err != nil {
 				return nil, err
 			}
 			token = extract(cfg.CSRF.Pattern, page.Body)
 		}
 
+		headers := substituteHeaders(cfg.Headers, job.User, job.Pass, token)
+		target := substitute(cfg.URL, job.User, job.Pass, token)
 		body := substitute(cfg.Template, job.User, job.Pass, token)
+
 		if cfg.CSRF != nil && cfg.CSRF.Field != "" && !strings.Contains(cfg.Template, "^CSRF^") {
 			if body != "" {
 				body += "&"
@@ -113,20 +123,18 @@ func (cfg *Config) probe(shared *httpx.Client) func(Job) (*httpx.Response, error
 			body += cfg.CSRF.Field + "=" + url.QueryEscape(token)
 		}
 
-		target := cfg.URL
-		payload := body
-		if cfg.Method == http.MethodGet && body != "" {
+		if !cfg.Raw && cfg.Method == http.MethodGet && body != "" {
 			separator := "?"
 			if strings.Contains(target, "?") {
 				separator = "&"
 			}
 			target += separator + body
-			payload = ""
+			body = ""
 		}
 
 		local := client
 		return cfg.retry(func() (*httpx.Response, error) {
-			return local.Send(cfg.Method, target, payload, headers)
+			return local.Send(cfg.Method, target, body, headers)
 		})
 	}
 }
@@ -174,13 +182,33 @@ func Run(cfg *Config, jobs []Job) []Found {
 		return nil
 	}
 
+	start := 0
+	var found []Found
+	if cfg.ResumePath != "" {
+		if watermark, saved, ok := loadCheckpoint(cfg.ResumePath); ok {
+			start = watermark
+			found = saved
+		}
+	}
+	if start >= len(jobs) {
+		return found
+	}
+
+	done := make([]bool, len(jobs))
+	for index := 0; index < start; index++ {
+		done[index] = true
+	}
+	watermark := start
+
 	var solved sync.Map
+	for _, credential := range found {
+		solved.Store(credential.User, true)
+	}
 	var stopped atomic.Bool
 	var attempts atomic.Int64
 	var mutex sync.Mutex
-	var found []Found
 
-	channel := make(chan Job)
+	channel := make(chan int)
 	var group sync.WaitGroup
 	workers := cfg.Concurrency
 	if workers < 1 {
@@ -191,12 +219,14 @@ func Run(cfg *Config, jobs []Job) []Found {
 		group.Add(1)
 		go func() {
 			defer group.Done()
-			for job := range channel {
+			for idx := range channel {
 				if stopped.Load() {
+					markDone(cfg, &mutex, done, &watermark, &found, idx)
 					continue
 				}
 				if cfg.StopUser {
-					if _, ok := solved.Load(job.User); ok {
+					if _, ok := solved.Load(jobs[idx].User); ok {
+						markDone(cfg, &mutex, done, &watermark, &found, idx)
 						continue
 					}
 				}
@@ -211,33 +241,51 @@ func Run(cfg *Config, jobs []Job) []Found {
 					time.Sleep(wait)
 				}
 				attempts.Add(1)
-				response, err := probe(job)
-				if err != nil || response == nil {
-					continue
-				}
-				hit := decider.Succeeded(response)
-				if cfg.Verbose {
-					verbose(&mutex, job, response, hit)
+				response, err := probe(jobs[idx])
+				hit := err == nil && response != nil && decider.Succeeded(response)
+				if cfg.Verbose && response != nil {
+					verbose(&mutex, jobs[idx], response, hit)
 				}
 				if hit {
 					mutex.Lock()
-					found = append(found, Found{User: job.User, Pass: job.Pass})
+					found = append(found, Found{User: jobs[idx].User, Pass: jobs[idx].Pass})
 					mutex.Unlock()
-					solved.Store(job.User, true)
+					solved.Store(jobs[idx].User, true)
 					if cfg.StopAll {
 						stopped.Store(true)
 					}
 				}
+				markDone(cfg, &mutex, done, &watermark, &found, idx)
 			}
 		}()
 	}
 
-	for _, job := range jobs {
-		channel <- job
+	for index := start; index < len(jobs); index++ {
+		channel <- index
 	}
 	close(channel)
 	group.Wait()
+
+	if cfg.ResumePath != "" {
+		mutex.Lock()
+		saveCheckpoint(cfg.ResumePath, watermark, found)
+		mutex.Unlock()
+	}
 	return found
+}
+
+func markDone(cfg *Config, mutex *sync.Mutex, done []bool, watermark *int, found *[]Found, idx int) {
+	mutex.Lock()
+	done[idx] = true
+	for *watermark < len(done) && done[*watermark] {
+		*watermark++
+	}
+	current := *watermark
+	snapshot := append([]Found(nil), *found...)
+	mutex.Unlock()
+	if cfg.ResumePath != "" && current%25 == 0 {
+		saveCheckpoint(cfg.ResumePath, current, snapshot)
+	}
 }
 
 func verbose(mutex *sync.Mutex, job Job, response *httpx.Response, hit bool) {

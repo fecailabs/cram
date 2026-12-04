@@ -57,8 +57,20 @@ cram http-post https://host/login -u bob -p letmein \
   --csrf-url https://host/login --csrf-regex 'name="token" value="([^"]+)"' \
   --csrf-field token -m status:302
 
+cram -r request.txt -U users.txt -P pass.txt --auto --resume run.state
+
 cram gen -w admin --rules case,leet,years,digits
 cram gen --mask "?l?l?l?d?d" --min 5
+```
+
+A raw request file looks like a captured HTTP request, with markers inserted:
+
+```
+POST /login HTTP/1.1
+Host: target.example
+Content-Type: application/x-www-form-urlencoded
+
+user=^USER^&pass=^PASS^
 ```
 
 ### Match rules
@@ -80,6 +92,8 @@ cram gen --mask "?l?l?l?d?d" --min 5
 | `-X` / `--content-type` | override HTTP method / set body content type |
 | `--retry` | retries with backoff on 429 and 503 |
 | `-v` | print each attempt with status and length |
+| `-r` / `--ssl` | drive a raw HTTP request from a file / use HTTPS for it |
+| `--resume` | checkpoint progress to a file and continue an interrupted run |
 | `--csrf-url` / `--csrf-regex` / `--csrf-field` | token source, pattern, field name |
 | `-H` | extra header `Name: value` (repeatable) |
 | `--strategy` | brute, spray, or stuff |
