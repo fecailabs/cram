@@ -18,7 +18,7 @@ import (
 	"github.com/fecailabs/cram/internal/wordlist"
 )
 
-const version = "0.4.0"
+const version = "0.5.0"
 
 func main() {
 	config := cli.Parse(os.Args[1:])
@@ -204,6 +204,15 @@ func runGen(config *cli.Config) {
 
 	if len(base) == 0 {
 		fail("supply base words (-w, --base, or stdin), or a --mask")
+	}
+
+	if config.RuleFile != "" {
+		content, err := os.ReadFile(config.RuleFile)
+		if err != nil {
+			fail("rule file: " + err.Error())
+		}
+		wordlist.ApplyRules(base, wordlist.ParseRuleLines(string(content)), emit)
+		return
 	}
 
 	rules := wordlist.Rules{Years: parseYears(config.Years)}

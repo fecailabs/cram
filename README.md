@@ -39,7 +39,10 @@ submits the token with the credentials.
 - rule-based mutation of base words: case variants, leet substitution, trailing
   years, digits, symbols, and reversal;
 - mask expansion (`?l` lower, `?u` upper, `?d` digit, `?s` symbol, `?a` all,
-  plus literals), with length bounds.
+  plus literals), with length bounds;
+- a hashcat-style rule engine (`--rulefile`) that transforms base words by case,
+  toggle, reverse, duplicate, rotate, append, prepend, insert, overwrite,
+  substitute, purge, and length or content rejection.
 
 Generation streams with constant memory, so a mask can emit tens of millions of
 candidates to a file or a pipe; `--limit 0` removes the cap (the default is five
@@ -65,6 +68,7 @@ cram -r request.txt -U users.txt -P pass.txt --auto --resume run.state
 
 cram gen -w admin --rules case,leet,years,digits
 cram gen --mask "?l?l?l?d?d" --min 5
+cram gen --base words.txt --rulefile rules/common.rule
 ```
 
 A raw request file looks like a captured HTTP request, with markers inserted:

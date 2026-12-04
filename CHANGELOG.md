@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.5.0
+
+- Added `--rulefile`: transform base words with a hashcat-style rule engine
+  (case, toggle, reverse, duplicate, rotate, append/prepend, insert, overwrite,
+  substitute, purge, duplication, and length or content rejection), so a small
+  base plus a rule set expands into millions of realistic candidates.
+
 ## 0.4.0
 
 - `gen` now streams candidates with constant memory via an odometer over the

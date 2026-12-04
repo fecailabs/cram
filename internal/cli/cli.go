@@ -51,6 +51,7 @@ type Config struct {
 	Words       []string
 	Mask        string
 	Rules       string
+	RuleFile    string
 	Min         int
 	Max2        int
 	Years       string
@@ -74,6 +75,7 @@ func Parse(args []string) *Config {
 		"proxy": true, "a": true, "o": true, "base": true, "w": true, "mask": true,
 		"rules": true, "min": true, "maxlen": true, "years": true, "limit": true,
 		"retry": true, "X": true, "content-type": true, "r": true, "resume": true,
+		"rulefile": true,
 	}
 	var positional []string
 	index := 0
@@ -197,6 +199,8 @@ func apply(config *Config, name, value string) {
 		config.Mask = value
 	case "rules":
 		config.Rules = value
+	case "rulefile":
+		config.RuleFile = value
 	case "min":
 		config.Min = atoi(value, 0)
 	case "maxlen":
