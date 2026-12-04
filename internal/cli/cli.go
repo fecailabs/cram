@@ -63,6 +63,15 @@ type Config struct {
 	Max2        int
 	Years       string
 	Limit       int
+	PName       string
+	PSurname    string
+	PNick       string
+	PPartner    string
+	PChild      string
+	PPet        string
+	PCompany    string
+	PBirth      string
+	PPartnerB   string
 }
 
 func Parse(args []string) *Config {
@@ -83,6 +92,8 @@ func Parse(args []string) *Config {
 		"rules": true, "min": true, "maxlen": true, "years": true, "limit": true,
 		"retry": true, "X": true, "content-type": true, "r": true, "resume": true,
 		"rulefile": true, "combine": true, "sep": true, "depth": true, "max-pages": true,
+		"name": true, "surname": true, "nick": true, "partner": true, "child": true,
+		"pet": true, "company": true, "birth": true, "pbirth": true,
 	}
 	var positional []string
 	index := 0
@@ -222,6 +233,24 @@ func apply(config *Config, name, value string) {
 		config.Digits = true
 	case "lower":
 		config.Lower = true
+	case "name":
+		config.PName = value
+	case "surname":
+		config.PSurname = value
+	case "nick":
+		config.PNick = value
+	case "partner":
+		config.PPartner = value
+	case "child":
+		config.PChild = value
+	case "pet":
+		config.PPet = value
+	case "company":
+		config.PCompany = value
+	case "birth":
+		config.PBirth = value
+	case "pbirth":
+		config.PPartnerB = value
 	case "min":
 		config.Min = atoi(value, 0)
 	case "maxlen":

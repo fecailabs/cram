@@ -19,7 +19,7 @@ import (
 	"github.com/fecailabs/cram/internal/wordlist"
 )
 
-const version = "0.6.0"
+const version = "0.7.0"
 
 func main() {
 	config := cli.Parse(os.Args[1:])
@@ -44,6 +44,8 @@ func main() {
 		runGen(config)
 	case "crawl":
 		runCrawl(config)
+	case "profile":
+		runProfile(config)
 	case "http-post", "http-get", "http-basic", "http-digest":
 		runAttack(config)
 	case "":
@@ -255,6 +257,72 @@ func runGen(config *cli.Config) {
 	wordlist.Generate(base, rules, config.Min, config.Max2, emit)
 }
 
+func runProfile(config *cli.Config) {
+	tokens := []string{}
+	for _, value := range []string{config.PName, config.PSurname, config.PNick, config.PPartner, config.PChild, config.PPet, config.PCompany} {
+		if value != "" {
+			tokens = append(tokens, value)
+		}
+	}
+	tokens = append(tokens, config.Words...)
+
+	var numbers []string
+	numbers = append(numbers, dateParts(config.PBirth)...)
+	numbers = append(numbers, dateParts(config.PPartnerB)...)
+	for _, word := range config.Words {
+		if isDigits(word) {
+			numbers = append(numbers, word)
+		}
+	}
+
+	if len(tokens) == 0 {
+		fail("profile needs at least one of --name, --surname, --nick, --partner, --child, --pet, --company, or -w")
+	}
+
+	writer, closer := sink(config.Output)
+	defer closer()
+	buffered := bufio.NewWriterSize(writer, 1<<20)
+	defer buffered.Flush()
+	count := 0
+	wordlist.Profile(tokens, numbers, func(word string) {
+		buffered.WriteString(word)
+		buffered.WriteByte('\n')
+		count++
+	})
+	if !config.Quiet {
+		fmt.Fprintf(os.Stderr, "\n%d candidate(s) generated\n", count)
+	}
+}
+
+func dateParts(value string) []string {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return nil
+	}
+	var parts []string
+	if len(value) == 4 {
+		parts = append(parts, value, value[2:])
+	}
+	if len(value) == 8 {
+		day, month, year := value[0:2], value[2:4], value[4:8]
+		parts = append(parts, day, month, year, year[2:], day+month, month+day, day+month+year[2:])
+	}
+	parts = append(parts, value)
+	return parts
+}
+
+func isDigits(value string) bool {
+	if value == "" {
+		return false
+	}
+	for _, char := range value {
+		if char < '0' || char > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 func runCrawl(config *cli.Config) {
 	if config.URL == "" {
 		fail("crawl needs a target URL")
@@ -355,5 +423,6 @@ func usage() string {
 		"  cram gen --base words.txt --rulefile rules.rule\n" +
 		"  cram gen --keyboard --min 6 --maxlen 10\n" +
 		"  cram gen --base first.txt --combine second.txt --sep -,_,.\n" +
-		"  cram crawl https://host --depth 1 --min 4 -o words.txt"
+		"  cram crawl https://host --depth 1 --min 4 -o words.txt\n" +
+		"  cram profile --name alex --surname carter --birth 15081990 --pet rex"
 }

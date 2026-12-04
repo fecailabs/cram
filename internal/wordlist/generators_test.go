@@ -20,6 +20,25 @@ func TestKeyboardWalks(t *testing.T) {
 	}
 }
 
+func TestProfile(t *testing.T) {
+	out := collect(func(emit func(string)) {
+		Profile([]string{"ahmet", "yilmaz"}, []string{"1990"}, emit)
+	})
+	joined := "\n" + strings.Join(out, "\n") + "\n"
+	for _, want := range []string{"ahmet1990", "Ahmet1990", "ahmet1990!", "ahmetyilmaz"} {
+		if !strings.Contains(joined, "\n"+want+"\n") {
+			t.Fatalf("missing profile candidate %q", want)
+		}
+	}
+	seen := map[string]bool{}
+	for _, word := range out {
+		if seen[word] {
+			t.Fatalf("duplicate candidate %q", word)
+		}
+		seen[word] = true
+	}
+}
+
 func TestCombine(t *testing.T) {
 	var out []string
 	Combine([]string{"red", "blue"}, []string{"fox", "car"}, []string{"", "-"}, func(word string) {

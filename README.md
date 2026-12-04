@@ -48,7 +48,9 @@ submits the token with the credentials.
   second list, with optional separators.
 
 The `crawl` mode builds a wordlist from a live site, following same-host links
-to a given depth and skipping script and style content.
+to a given depth and skipping script and style content. The `profile` mode
+builds targeted candidates from a person's details (name, partner, pet, company,
+birth dates, and so on), the way CUPP does.
 
 Generation streams with constant memory, so a mask can emit tens of millions of
 candidates to a file or a pipe; `--limit 0` removes the cap (the default is five

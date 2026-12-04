@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.7.0
+
+- Added the `profile` mode: generate targeted candidates from a person's details
+  (`--name`, `--surname`, `--nick`, `--partner`, `--child`, `--pet`,
+  `--company`, `--birth`, `--pbirth`, and extra `-w` words), combining names,
+  dates, numbers, symbols, case, leet, and pairings.
+
 ## 0.6.0
 
 - Added `gen --keyboard`: keyboard-walk candidates from row, column, and
