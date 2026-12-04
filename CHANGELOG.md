@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.0
+
+- `gen` now streams candidates with constant memory via an odometer over the
+  mask positions, so a mask can emit tens of millions of lines without holding
+  them in memory. `--limit 0` means no limit.
+- Fixed `gen` blocking on standard input when a `--mask` or base words were
+  already supplied.
+
 ## 0.3.0
 
 - Added `-r` to drive a raw HTTP request read from a file, with `^USER^`,

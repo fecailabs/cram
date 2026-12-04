@@ -23,9 +23,8 @@ type Rules struct {
 	Reverse bool
 }
 
-func Generate(base []string, rules Rules, minLen, maxLen int) []string {
+func Generate(base []string, rules Rules, minLen, maxLen int, emit func(string)) {
 	seen := map[string]bool{}
-	var out []string
 	add := func(word string) {
 		if word == "" || seen[word] {
 			return
@@ -37,7 +36,7 @@ func Generate(base []string, rules Rules, minLen, maxLen int) []string {
 			return
 		}
 		seen[word] = true
-		out = append(out, word)
+		emit(word)
 	}
 
 	for _, word := range base {
@@ -74,10 +73,9 @@ func Generate(base []string, rules Rules, minLen, maxLen int) []string {
 			}
 		}
 	}
-	return out
 }
 
-func Mask(mask string, minLen, maxLen, limit int) []string {
+func Mask(mask string, minLen, maxLen, limit int, emit func(string)) {
 	var sets [][]rune
 	runes := []rune(mask)
 	for index := 0; index < len(runes); index++ {
@@ -101,35 +99,41 @@ func Mask(mask string, minLen, maxLen, limit int) []string {
 			sets = append(sets, []rune{runes[index]})
 		}
 	}
+	if len(sets) == 0 {
+		return
+	}
+	if minLen > 0 && len(sets) < minLen {
+		return
+	}
+	if maxLen > 0 && len(sets) > maxLen {
+		return
+	}
 
-	out := []string{""}
-	for _, set := range sets {
-		next := make([]string, 0, len(out)*len(set))
-		for _, prefix := range out {
-			for _, char := range set {
-				next = append(next, prefix+string(char))
-			}
-			if limit > 0 && len(next) > limit {
+	indices := make([]int, len(sets))
+	buffer := make([]rune, len(sets))
+	count := 0
+	for {
+		for position, choice := range indices {
+			buffer[position] = sets[position][choice]
+		}
+		emit(string(buffer))
+		count++
+		if limit > 0 && count >= limit {
+			return
+		}
+		position := len(sets) - 1
+		for position >= 0 {
+			indices[position]++
+			if indices[position] < len(sets[position]) {
 				break
 			}
+			indices[position] = 0
+			position--
 		}
-		out = next
-		if limit > 0 && len(out) > limit {
-			out = out[:limit]
+		if position < 0 {
+			return
 		}
 	}
-
-	filtered := out[:0]
-	for _, word := range out {
-		if minLen > 0 && len(word) < minLen {
-			continue
-		}
-		if maxLen > 0 && len(word) > maxLen {
-			continue
-		}
-		filtered = append(filtered, word)
-	}
-	return filtered
 }
 
 func capitalize(word string) string {

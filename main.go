@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"fmt"
 	"net/http"
 	"os"
@@ -17,7 +18,7 @@ import (
 	"github.com/fecailabs/cram/internal/wordlist"
 )
 
-const version = "0.3.0"
+const version = "0.4.0"
 
 func main() {
 	config := cli.Parse(os.Args[1:])
@@ -183,13 +184,21 @@ func runGen(config *cli.Config) {
 	if config.Base != "" {
 		base = append(base, cli.ReadLines(config.Base)...)
 	}
-	base = append(base, cli.ReadStdin()...)
+	if config.Mask == "" && len(base) == 0 {
+		base = append(base, cli.ReadStdin()...)
+	}
 
 	writer, closer := sink(config.Output)
 	defer closer()
+	buffered := bufio.NewWriterSize(writer, 1<<20)
+	defer buffered.Flush()
+	emit := func(word string) {
+		buffered.WriteString(word)
+		buffered.WriteByte('\n')
+	}
 
 	if config.Mask != "" {
-		output.Lines(writer, wordlist.Mask(config.Mask, config.Min, config.Max2, config.Limit))
+		wordlist.Mask(config.Mask, config.Min, config.Max2, config.Limit, emit)
 		return
 	}
 
@@ -213,7 +222,7 @@ func runGen(config *cli.Config) {
 		case "years":
 		}
 	}
-	output.Lines(writer, wordlist.Generate(base, rules, config.Min, config.Max2))
+	wordlist.Generate(base, rules, config.Min, config.Max2, emit)
 }
 
 func collect(single, list string) []string {

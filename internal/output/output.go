@@ -56,9 +56,3 @@ func Found(writer io.Writer, found []attack.Found, asJSON, color bool) {
 		}
 	}
 }
-
-func Lines(writer io.Writer, words []string) {
-	for _, word := range words {
-		fmt.Fprintln(writer, word)
-	}
-}

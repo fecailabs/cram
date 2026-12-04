@@ -41,6 +41,10 @@ submits the token with the credentials.
 - mask expansion (`?l` lower, `?u` upper, `?d` digit, `?s` symbol, `?a` all,
   plus literals), with length bounds.
 
+Generation streams with constant memory, so a mask can emit tens of millions of
+candidates to a file or a pipe; `--limit 0` removes the cap (the default is five
+million). No wordlist ships with cram — it builds its own from your input.
+
 ## Usage
 
 ```
